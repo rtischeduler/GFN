@@ -496,7 +496,7 @@ export async function startStream(o) {
     // A zero jitter buffer leaves no room for NACK retransmits or reordering, so on a slow tablet or a lossy path frames get
 // dropped before the decoder ever sees a complete keyframe (0fps, "dropped" climbing, nack 0). Start small and widen it
 // while nothing is decoding.
-let jbMs = 40, stallTicks = 0, noVid = 0, noVidFired = false;
+let jbMs = 40, stallTicks = 0, noVid = 0, noVidFired = false, slow = 0, slowFired = false;
 const tuneRx = (r) => { try { if (r && "jitterBufferTarget" in r) r.jitterBufferTarget = jbMs; if (r && "playoutDelayHint" in r) r.playoutDelayHint = jbMs / 1000; } catch {} };
     let prevStats = null, statTick = 0;
     const statTimer = setInterval(async () => {
@@ -529,6 +529,14 @@ const tuneRx = (r) => { try { if (r && "jitterBufferTarget" in r) r.jitterBuffer
             if (o.onNoVideo) { try { o.onNoVideo(); } catch {} }
           }
         } else noVid = 0;
+        // Decoding, but far below the target frame rate for ~20s (laggy): ask the page for a lighter profile.
+        if (d && up && d.fps > 0 && d.fps < fps * 0.6) {
+          if (++slow >= 10 && !slowFired) {
+            slowFired = true;
+            log("[stream] only " + d.fps + "fps of " + fps + " for 20s: decode " + d.decodeMs + "ms, dropped " + d.dropped + ", decoder " + (v.decoderImplementation || "?"));
+            if (o.onSlow) { try { o.onSlow(d); } catch {} }
+          }
+        } else if (d && d.fps >= fps * 0.6) slow = 0;
         if (!d || ++statTick % 3) return;
         const codec = by[v.codecId] ? by[v.codecId].mimeType : "?";
         const lc = pair && by[pair.localCandidateId];

@@ -128,8 +128,8 @@ export function build() {
   html = html.replace("Couldn’t reach the net hub: ", "Couldn’t reach the proxy: ").replace("waiting for the parent net hub (proxy) to connect.", "waiting for the proxy to connect.");
 
   // 4b. slow devices: "Lite" profile (720p/30fps/6 Mbps) is the Auto choice on weak mobiles, and a no-video watchdog drops to it and retries once
-  html = swap(html, 'const QUALITY_ORDER = ["auto", "medium", "low", "fastest"];', 'const QUALITY_ORDER = ["auto", "lite", "medium", "low", "fastest"];\nconst lowEnd = () => IS_MOBILE && ((navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4);', "QUALITY_ORDER");
-  html = swap(html, 'fastest: { name: "Fastest"', 'lite: { name: "Lite", w: 1280, h: 720, fps: 30, kbps: 6000 }, fastest: { name: "Fastest"', "QUALITY lite");
+  html = swap(html, 'const QUALITY_ORDER = ["auto", "medium", "low", "fastest"];', 'const QUALITY_ORDER = ["auto", "tiny", "lite", "medium", "low", "fastest"];\nconst lowEnd = () => IS_MOBILE && ((navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4);', "QUALITY_ORDER");
+  html = swap(html, 'fastest: { name: "Fastest"', 'tiny: { name: "Tiny", w: 854, h: 480, fps: 30, kbps: 3500 }, lite: { name: "Lite", w: 1280, h: 720, fps: 30, kbps: 6000 }, fastest: { name: "Fastest"', "QUALITY lite");
   html = swap(html, "const qp = QUALITY[qualityGet()];", 'const qp = QUALITY[qualityGet() === "auto" && lowEnd() ? "lite" : qualityGet()];', "qp");
   html = swap(html, "      inputOpen,\n      headers: () => gfnHeaders(token),", `      inputOpen,
       onNoVideo: () => {
@@ -139,6 +139,15 @@ export function build() {
         paintQuality();
         st("Video isn’t decoding on this device. Retrying at 720p 30fps…");
         setTimeout(() => { if (gen === launchGen) closePlayer().then(() => launch({ ...g, __lite: 1 })); }, 1500);
+      },
+      onSlow: () => {
+        if (gen !== launchGen) return;
+        const next = qp === QUALITY.tiny ? null : qp === QUALITY.lite ? "tiny" : "lite", n = (g.__n || 0) + 1;
+        if (!next || n > 2) { st("Still laggy at the lightest settings. This device may be too slow for GeForce NOW."); setTimeout(() => { if (gen === launchGen && $("pstatus").textContent.startsWith("Still laggy")) st(""); }, 5000); return; }
+        try { localStorage.setItem(QUALITY_KEY, next); } catch {}
+        paintQuality();
+        st("Too laggy for this device. Retrying at " + QUALITY[next].name + " (" + QUALITY[next].h + "p " + QUALITY[next].fps + "fps)…");
+        setTimeout(() => { if (gen === launchGen) closePlayer().then(() => launch({ ...g, __n: n, __lite: 1 })); }, 1500);
       },
       headers: () => gfnHeaders(token),`, "onNoVideo");
 

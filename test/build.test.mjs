@@ -95,3 +95,8 @@ test("slow-device profile and no-video watchdog", () => {
   const s = gunz("stream-b64");
   assert.ok(s.includes("o.onNoVideo") && s.includes("noVid >= 10") && !s.includes("jbMs < 500"));
 });
+
+test("laggy-stream step-down (Tiny profile, onSlow)", () => {
+  assert.ok(html.includes('tiny: { name: "Tiny", w: 854, h: 480, fps: 30, kbps: 3500 }'));
+  assert.ok(html.includes("onSlow: () =>") && gunz("stream-b64").includes("o.onSlow"));
+});
