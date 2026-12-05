@@ -1720,7 +1720,7 @@ async function launch(g) {
   let lastP = 0, authDead = false;
   const st = (t) => {
     $("pstatus").textContent = t || "";
-    if (!EMBED || gen !== launchGen) return;
+    if (gen !== launchGen) return;
     if (!t) { pl.classList.add("live"); toParent("live"); focusPlayer(); return; }
     const p = progOf(t); if (p != null) lastP = Math.max(lastP, p);
     toParent("status", { text: t, p: lastP });

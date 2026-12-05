@@ -80,3 +80,10 @@ test("page script runs top to bottom without a TDZ/initialization error (stubbed
   const e = g.__err; if (e) errs.push(e);
   assert.equal(errs.filter((m) => /before initialization|is not defined/.test(m)).length, 0, errs.join("; "));
 });
+
+test("player goes live without the embed flag, so the touch cursor and on-screen gamepad can appear", () => {
+  assert.ok(html.includes('if (gen !== launchGen) return;\n    if (!t) { pl.classList.add("live")'));
+  assert.equal(html.includes("if (!EMBED || gen !== launchGen)"), false);
+  assert.ok(html.includes('id="pgpad"') && html.includes('id="ptcur"') && html.includes('id="ptm"') && html.includes('id="pgp"'));
+  assert.ok(css().includes("#player:not(.live) #pgpad{display:none}"));
+});

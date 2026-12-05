@@ -123,6 +123,8 @@ export function build() {
   const e0 = html.indexOf('\nif (EMBED) {\n  document.body.classList.add("embed");'), eMark = "} else {\n  const existing = loadStore();", e1 = html.indexOf(eMark);
   if (e0 < 0 || e1 < e0) throw new Error("embed block markers not found");
   html = html.slice(0, e0) + "\n{\n  const existing = loadStore();" + html.slice(e1 + eMark.length);
+  // the player only goes "live" (touch cursor, on-screen gamepad, input) when the stream status clears; that was gated on EMBED
+  html = swap(html, 'if (!EMBED || gen !== launchGen) return;\n    if (!t) { pl.classList.add("live")', 'if (gen !== launchGen) return;\n    if (!t) { pl.classList.add("live")', "live gate");
   html = html.replace("Couldn’t reach the net hub: ", "Couldn’t reach the proxy: ").replace("waiting for the parent net hub (proxy) to connect.", "waiting for the proxy to connect.");
 
   // 5. rotate screen
