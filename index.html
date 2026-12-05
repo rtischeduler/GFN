@@ -2009,6 +2009,9 @@ const IS_MOBILE = (() => {
   } catch { return false; }
 })();
 const nowIn = () => window.__nowInput || null;
+const TM_KEY = "singularitynow.touchmode", GP_KEY = "singularitynow.gamepad";
+let touchMode = (() => { try { return localStorage.getItem(TM_KEY) === "pad" ? "pad" : "tap"; } catch { return "tap"; } })();
+const tcur = { x: -1, y: -1, fade: 0 };
 const ROT_KEY = "gfn.rot";
 let rotMode = (() => { try { const v = localStorage.getItem(ROT_KEY); if (v === "on" || v === "off" || v === "auto") return v; } catch {} return IS_MOBILE ? "auto" : "off"; })();
 const rootEl = document.documentElement;
@@ -2035,9 +2038,6 @@ $("set-rot").addEventListener("change", () => setRot($("set-rot").value));
   b.addEventListener("click", () => setRot(rotOn() ? "off" : "on"));
 }
 applyRot();
-const TM_KEY = "singularitynow.touchmode", GP_KEY = "singularitynow.gamepad";
-let touchMode = (() => { try { return localStorage.getItem(TM_KEY) === "pad" ? "pad" : "tap"; } catch { return "tap"; } })();
-const tcur = { x: -1, y: -1, fade: 0 };
 function vidBox() {
   const v = $("pv"), r = rotOn() ? { left: 0, top: 0, width: v.clientWidth, height: v.clientHeight } : v.getBoundingClientRect(), api = nowIn();
   const [vw, vh] = api ? api.size() : [v.videoWidth || 1920, v.videoHeight || 1080];

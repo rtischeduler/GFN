@@ -128,7 +128,7 @@ export function build() {
   // 5. rotate screen
   html = swap(html, '<div class="srow"><label>Server', '<div class="sgrid"><label>Rotate screen<select id="set-rot"><option value="auto">Auto (rotate when portrait)</option><option value="on">Always rotate</option><option value="off">Off</option></select></label></div>\n<div class="srow"><label>Server', "settings markup");
   html = swap(html, "function openSettings() {\n  const c = loadSettings();", "function openSettings() {\n  const c = loadSettings(); $(\"set-rot\").value = rotMode;", "openSettings");
-  html = swap(html, 'const TM_KEY = "singularitynow.touchmode"', ROT_JS + 'const TM_KEY = "singularitynow.touchmode"', "TM_KEY");
+  html = swap(html, "function vidBox() {", ROT_JS + "function vidBox() {", "vidBox anchor"); // after tcur/IS_MOBILE/nowIn exist
   html = swap(html, 'const v = $("pv"), r = v.getBoundingClientRect(), api = nowIn();', 'const v = $("pv"), r = rotOn() ? { left: 0, top: 0, width: v.clientWidth, height: v.clientHeight } : v.getBoundingClientRect(), api = nowIn();', "vidBox");
   html = swap(html, 'pr = $("player").getBoundingClientRect();', 'pr = rotOn() ? { left: 0, top: 0 } : $("player").getBoundingClientRect();', "paintCursor");
   const t0 = html.indexOf('(() => {\n  const pv = $("pv"), pts = new Map();'), t1 = html.indexOf("const vpad =");

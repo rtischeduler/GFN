@@ -62,3 +62,21 @@ test("anti close guard is installed and re-armed", () => {
   assert.ok(html.includes("window.onbeforeunload=g") && html.includes("setInterval"));
   assert.equal(/(?<!__gfnLeave=1,)location\.reload\(\)/.test(html), false);
 });
+
+test("page script runs top to bottom without a TDZ/initialization error (stubbed DOM)", async () => {
+  const vm = await import("node:vm");
+  const js = [...html.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)].pop()[1];
+  const mk = () => new Proxy(function () {}, {
+    get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : k === "then" ? undefined : k === "length" ? 0 : mk()),
+    apply: () => mk(), construct: () => mk(), set: () => true, has: () => true,
+  });
+  const stub = mk();
+  const g = new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === "window" || k === "self" || k === "globalThis" ? g : ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Promise", "Math", "JSON", "Object", "Array", "String", "Number", "Date", "Map", "Set", "Error", "RegExp", "Symbol", "Boolean", "Uint8Array", "parseInt", "parseFloat", "isNaN", "Infinity", "NaN", "undefined"].includes(k) ? globalThis[k] : stub), has: () => true, set: (t, k, v) => ((t[k] = v), true) });
+  const ctx = vm.createContext(g);
+  const errs = [];
+  ctx.setInterval = () => 0; ctx.setTimeout = () => 0;
+  await vm.runInContext("(async()=>{" + js + "\n})().catch(e=>{globalThis.__err=String(e&&e.message||e)})", ctx);
+  await new Promise((r) => setImmediate(r));
+  const e = g.__err; if (e) errs.push(e);
+  assert.equal(errs.filter((m) => /before initialization|is not defined/.test(m)).length, 0, errs.join("; "));
+});
