@@ -87,3 +87,11 @@ test("player goes live without the embed flag, so the touch cursor and on-screen
   assert.ok(html.includes('id="pgpad"') && html.includes('id="ptcur"') && html.includes('id="ptm"') && html.includes('id="pgp"'));
   assert.ok(css().includes("#player:not(.live) #pgpad{display:none}"));
 });
+
+test("slow-device profile and no-video watchdog", () => {
+  assert.ok(html.includes('lite: { name: "Lite", w: 1280, h: 720, fps: 30, kbps: 6000 }'));
+  assert.ok(html.includes('qualityGet() === "auto" && lowEnd() ? "lite"'));
+  assert.ok(html.includes("onNoVideo: () =>"));
+  const s = gunz("stream-b64");
+  assert.ok(s.includes("o.onNoVideo") && s.includes("noVid >= 10") && !s.includes("jbMs < 500"));
+});

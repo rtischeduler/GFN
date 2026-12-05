@@ -127,6 +127,21 @@ export function build() {
   html = swap(html, 'if (!EMBED || gen !== launchGen) return;\n    if (!t) { pl.classList.add("live")', 'if (gen !== launchGen) return;\n    if (!t) { pl.classList.add("live")', "live gate");
   html = html.replace("Couldn’t reach the net hub: ", "Couldn’t reach the proxy: ").replace("waiting for the parent net hub (proxy) to connect.", "waiting for the proxy to connect.");
 
+  // 4b. slow devices: "Lite" profile (720p/30fps/6 Mbps) is the Auto choice on weak mobiles, and a no-video watchdog drops to it and retries once
+  html = swap(html, 'const QUALITY_ORDER = ["auto", "medium", "low", "fastest"];', 'const QUALITY_ORDER = ["auto", "lite", "medium", "low", "fastest"];\nconst lowEnd = () => IS_MOBILE && ((navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4);', "QUALITY_ORDER");
+  html = swap(html, 'fastest: { name: "Fastest"', 'lite: { name: "Lite", w: 1280, h: 720, fps: 30, kbps: 6000 }, fastest: { name: "Fastest"', "QUALITY lite");
+  html = swap(html, "const qp = QUALITY[qualityGet()];", 'const qp = QUALITY[qualityGet() === "auto" && lowEnd() ? "lite" : qualityGet()];', "qp");
+  html = swap(html, "      inputOpen,\n      headers: () => gfnHeaders(token),", `      inputOpen,
+      onNoVideo: () => {
+        if (gen !== launchGen) return;
+        if (g.__lite || qualityGet() === "lite" || qp === QUALITY.lite) { st("No video is decoding on this device. Try Settings: lower resolution/FPS or another codec."); return; }
+        try { localStorage.setItem(QUALITY_KEY, "lite"); } catch {}
+        paintQuality();
+        st("Video isn’t decoding on this device. Retrying at 720p 30fps…");
+        setTimeout(() => { if (gen === launchGen) closePlayer().then(() => launch({ ...g, __lite: 1 })); }, 1500);
+      },
+      headers: () => gfnHeaders(token),`, "onNoVideo");
+
   // 5. rotate screen
   html = swap(html, '<div class="srow"><label>Server', '<div class="sgrid"><label>Rotate screen<select id="set-rot"><option value="auto">Auto (rotate when portrait)</option><option value="on">Always rotate</option><option value="off">Off</option></select></label></div>\n<div class="srow"><label>Server', "settings markup");
   html = swap(html, "function openSettings() {\n  const c = loadSettings();", "function openSettings() {\n  const c = loadSettings(); $(\"set-rot\").value = rotMode;", "openSettings");

@@ -496,7 +496,7 @@ export async function startStream(o) {
     // A zero jitter buffer leaves no room for NACK retransmits or reordering, so on a slow tablet or a lossy path frames get
 // dropped before the decoder ever sees a complete keyframe (0fps, "dropped" climbing, nack 0). Start small and widen it
 // while nothing is decoding.
-let jbMs = 40, stallTicks = 0;
+let jbMs = 40, stallTicks = 0, noVid = 0, noVidFired = false;
 const tuneRx = (r) => { try { if (r && "jitterBufferTarget" in r) r.jitterBufferTarget = jbMs; if (r && "playoutDelayHint" in r) r.playoutDelayHint = jbMs / 1000; } catch {} };
     let prevStats = null, statTick = 0;
     const statTimer = setInterval(async () => {
@@ -511,19 +511,28 @@ const tuneRx = (r) => { try { if (r && "jitterBufferTarget" in r) r.jitterBuffer
           if (r.type === "transport" && r.selectedCandidatePairId) pair = by[r.selectedCandidatePairId];
         });
         if (!v) return;
-        const cur = { t: performance.now(), framesDecoded: v.framesDecoded || 0, totalDecodeTime: v.totalDecodeTime || 0, jbEmitted: v.jitterBufferEmittedCount || 0, jbDelay: v.jitterBufferDelay || 0, packetsLost: v.packetsLost || 0, framesDropped: v.framesDropped || 0, nackCount: v.nackCount || 0 };
+        const cur = { t: performance.now(), framesDecoded: v.framesDecoded || 0, totalDecodeTime: v.totalDecodeTime || 0, jbEmitted: v.jitterBufferEmittedCount || 0, jbDelay: v.jitterBufferDelay || 0, packetsLost: v.packetsLost || 0, framesDropped: v.framesDropped || 0, nackCount: v.nackCount || 0, framesReceived: v.framesReceived || 0, keyFrames: v.keyFramesDecoded || 0, pli: v.pliCount || 0 };
         const d = videoStatsDelta(prevStats, cur);
         prevStats = cur;
         if (d && o.onStats) { try { o.onStats(d); } catch {} }
-        if (d && d.fps === 0 && (cur.framesDropped > 0 || cur.packetsLost > 0)) {
-          if (++stallTicks >= 2 && jbMs < 500) { jbMs = jbMs < 150 ? 150 : jbMs < 300 ? 300 : 500; stallTicks = 0; for (const t of pc.getTransceivers()) tuneRx(t.receiver); log("[stream] no frames decoding; widening the jitter buffer to " + jbMs + "ms"); }
+        if (d && d.fps === 0 && d.lost > 0) {
+          if (++stallTicks >= 2 && jbMs < 300) { jbMs = jbMs < 150 ? 150 : 300; stallTicks = 0; for (const t of pc.getTransceivers()) tuneRx(t.receiver); log("[stream] no frames decoding; widening the jitter buffer to " + jbMs + "ms"); }
         } else stallTicks = 0;
         // Heavy packet loss with a near-empty buffer (e.g. jitterbuf 2ms, lost 57): give NACK retransmits time to land.
         if (d && d.lost >= 20 && jbMs < 150) { jbMs = 150; for (const t of pc.getTransceivers()) tuneRx(t.receiver); log("[stream] heavy packet loss; jitter buffer set to " + jbMs + "ms"); }
+        // Connected but nothing decodes for ~20s (slow tablet: decoder can't keep up, or no usable keyframe): let the page drop to a lighter profile and retry.
+        const up = pc.connectionState === "connected" || pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed";
+        if (d && up && d.fps === 0) {
+          if (++noVid >= 10 && !noVidFired) {
+            noVidFired = true;
+            log("[stream] no video decoding for 20s: received " + cur.framesReceived + ", keyframes " + cur.keyFrames + ", dropped " + cur.framesDropped + ", pli " + cur.pli + ", decoder " + (v.decoderImplementation || "?"));
+            if (o.onNoVideo) { try { o.onNoVideo(); } catch {} }
+          }
+        } else noVid = 0;
         if (!d || ++statTick % 3) return;
         const codec = by[v.codecId] ? by[v.codecId].mimeType : "?";
         const lc = pair && by[pair.localCandidateId];
-        log("[stream] video", d.fps + "fps", "decode " + d.decodeMs + "ms", "jitterbuf " + d.jitterBufMs + "ms", "lost " + d.lost, "dropped " + d.dropped, "nack " + d.nack, codec, v.decoderImplementation || "", lc ? (lc.candidateType + "/" + (lc.relayProtocol || lc.protocol)) : "", pair && pair.currentRoundTripTime != null ? "rtt " + Math.round(pair.currentRoundTripTime * 1000) + "ms" : "");
+        log("[stream] video", d.fps + "fps", "decode " + d.decodeMs + "ms", "jitterbuf " + d.jitterBufMs + "ms", "lost " + d.lost, "dropped " + d.dropped, "nack " + d.nack, "recv " + cur.framesReceived, "key " + cur.keyFrames, "pli " + cur.pli, codec, v.decoderImplementation || "", lc ? (lc.candidateType + "/" + (lc.relayProtocol || lc.protocol)) : "", pair && pair.currentRoundTripTime != null ? "rtt " + Math.round(pair.currentRoundTripTime * 1000) + "ms" : "");
       } catch {}
     }, 2000);
     cleanups.push(() => clearInterval(statTimer));
