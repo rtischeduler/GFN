@@ -56,3 +56,9 @@ test("page module is valid syntax", () => {
   writeFileSync(f, [...html.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)].pop()[1]);
   execFileSync(process.execPath, ["--check", f]);
 });
+
+test("anti close guard is installed and re-armed", () => {
+  assert.ok(html.indexOf("beforeunload") < html.indexOf("<style>"));
+  assert.ok(html.includes("window.onbeforeunload=g") && html.includes("setInterval"));
+  assert.equal(/(?<!__gfnLeave=1,)location\.reload\(\)/.test(html), false);
+});

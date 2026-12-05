@@ -151,6 +151,10 @@ export function build() {
   html = html.replace(/<script type="module">([\s\S]*?)<\/script>/, (_, js) => '<script type="module">' + js.replace(/^[ \t]*\/\/.*\n/gm, "").replace(/\n{2,}/g, "\n") + "</script>");
   html = html.replace('content="width=device-width,initial-scale=1"', 'content="width=device-width,initial-scale=1,viewport-fit=cover"').replace("<title>SingularityNOW</title>", "<title>GFN</title>");
 
+  // 7b. anti close: prompt before the tab/window is closed or navigated away (same guard as singularity); deliberate reloads skip it
+  html = html.replace(/\blocation\.reload\(\)/g, "(window.__gfnLeave=1,location.reload())");
+  html = swap(html, "<head>", '<head>\n<script>(function(){var g=function(e){if(window.__gfnLeave)return;e.preventDefault();e.returnValue="";return ""};window.addEventListener("beforeunload",g);window.onbeforeunload=g;setInterval(function(){if(window.onbeforeunload!==g)window.onbeforeunload=g},300)})()</script>', "head");
+
   // 8. data: gzipped stream client and catalog, decoded on demand
   const data =
     `<script type="text/plain" id="stream-b64">${gz64(rd("stream.js"))}</script>\n` +
