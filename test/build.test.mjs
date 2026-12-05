@@ -1,35 +1,58 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { gunzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "../build.mjs";
 
 const html = build();
-const between = (re) => { const m = re.exec(html); assert.ok(m, "missing " + re); return m[1]; };
+const grab = (re) => { const m = re.exec(html); assert.ok(m, "missing " + re); return m[1]; };
+const gunz = (id) => gunzipSync(Buffer.from(grab(new RegExp('id="' + id + '">([A-Za-z0-9+/=]+)<')), "base64")).toString("utf8");
+const css = () => [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("");
 
-test("single file: no local script/link references", () => {
+test("single file, nothing local", () => {
   assert.equal(/<script[^>]+\bsrc=["'](?!https:)/.test(html), false);
   assert.equal(/<link[^>]+href=["'](?!https:|data:)/.test(html), false);
 });
-test("old parent net hub is gone, DeepAI proxy is in", () => {
+test("DeepAI proxy in, parent net hub out", () => {
   assert.equal(html.includes("kstuff-net:"), false);
-  assert.ok(html.includes("const NetProxy"));
-  assert.ok(html.includes("Singuloxy@main"));
+  assert.ok(html.includes("const NetProxy") && html.includes("Singuloxy@main"));
 });
-test("embedded catalog parses", () => {
-  const c = JSON.parse(between(/<script type="application\/json" id="gfn-catalog">([\s\S]*?)<\/script>/));
-  assert.ok(c.games.length > 1000);
-  assert.equal(c.count, c.games.length);
+test("sign-in is required: no embed/parent-driven path, email card is the default", () => {
+  assert.equal(html.includes('"gfn:launch"'), false);
+  assert.equal(html.includes("xmasHat"), false);
+  assert.ok(html.includes('else show("email-card")'));
 });
-test("embedded stream client decodes", () => {
-  const s = Buffer.from(between(/id="stream-b64">([A-Za-z0-9+/=]+)</), "base64").toString("utf8");
-  assert.ok(s.includes("export async function startStream"));
+test("catalog and stream client are gzipped and decode", () => {
+  const c = JSON.parse(gunz("gfn-catalog"));
+  assert.ok(c.games.length > 1000 && c.count === c.games.length);
+  assert.ok(gunz("stream-b64").includes("export async function startStream"));
 });
-test("page module script is valid syntax", () => {
-  const m = [...html.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)].pop();
+test("no animations or transitions", () => {
+  const s = css();
+  assert.equal(/@keyframes|animation\s*:|animation-|transition\s*:|transition-/.test(s), false);
+});
+test("rotate screen maps touches back into the rotated player", () => {
+  assert.ok(css().includes("html.rot #player{"));
+  assert.ok(html.includes('id="set-rot"') && html.includes('id = "prot"'));
+  const line = grab(/const lp = ([^\n]+);\n/);
+  const lp = new Function("rotOn", "innerWidth", "return " + line);
+  const W = 400;
+  for (const [x, y] of [[0, 0], [10, 300], [700, 55]]) {
+    const screen = { x: W - y, y: x }; // where a local point lands after translateX(W) rotate(90deg)
+    assert.deepEqual(lp(() => true, W)(screen.x, screen.y), { x, y });
+  }
+  assert.deepEqual(lp(() => false, W)(5, 7), { x: 5, y: 7 });
+  assert.equal(/e\.clientX/.test(grab(/(\(\(\) => \{\n  const pv = \$\("pv"\)[\s\S]*?)const vpad/).replace("P = (e) => lp(e.clientX, e.clientY)", "")), false);
+});
+test("portrait pad layout is class-scoped", () => {
+  assert.equal(html.includes("@media (orientation:portrait)"), false);
+  assert.ok(css().includes("html.pp #pgpad .gp-dpad"));
+});
+test("page module is valid syntax", () => {
   const f = join(tmpdir(), "gfn-page.mjs");
-  writeFileSync(f, m[1]);
+  writeFileSync(f, [...html.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)].pop()[1]);
   execFileSync(process.execPath, ["--check", f]);
 });

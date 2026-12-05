@@ -1,22 +1,26 @@
-// Builds the single-file index.html: UI from src/template.html, proxy from src/{health,wisps,proxy}.mjs,
-// stream client from src/stream.js and the GeForce NOW game list from src/catalog.json. Run: node build.mjs
+// Builds the single-file index.html. Run: node build.mjs
+// UI: src/template.html + src/stream.js (from lotsacookie/singularity Assets/apps/now)
+// Proxy: src/{health,wisps,proxy}.mjs (from rtischeduler/DeepAI)  Catalog: src/catalog.json (gzipped, loaded only when needed)
 import { readFileSync, writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 
 const rd = (f) => readFileSync(new URL("./src/" + f, import.meta.url), "utf8");
+const must = (html, s, what) => { if (!html.includes(s)) throw new Error("marker not found: " + what); return html; };
+const swap = (html, a, b, what) => must(html, a, what).replace(a, () => b);
+const gz64 = (s) => gzipSync(Buffer.from(s, "utf8"), { level: 9 }).toString("base64");
 
 export function bundleProxy() {
-  const code = ["health.mjs", "wisps.mjs", "proxy.mjs"].map(rd).join("\n")
+  return ["health.mjs", "wisps.mjs", "proxy.mjs"].map(rd).join("\n")
     .replace(/^import .*$/gm, "")
     .replace(/^export (?=(async function|function|const|let|class)\b)/gm, "");
-  return code;
 }
 
-const NET = (proxy) => `// Proxy: DeepAI's sandstone + wisp loader, bundled in place of the old parent net hub.
-const NetProxy = (() => {
+const NET = (proxy) => `const NetProxy = (() => {
 ${proxy}
 return { createProxy, pickWisp, markWispBad };
 })();
-const EMBEDDED_CATALOG = (() => { try { return JSON.parse(document.getElementById("gfn-catalog").textContent); } catch { return null; } })();
+let catP = null;
+const loadCatalog = () => (catP ||= window.__gunz("gfn-catalog").then((s) => JSON.parse(s)).catch((e) => { catP = null; throw e; }));
 let pst = null, prdy = null, prot = null;
 const hubObj = {
   getProxy: ({ log = () => {}, say = () => {} } = {}) => (prdy ||= (async () => {
@@ -54,35 +58,107 @@ const rotateProxy = async (log, say, o) => hubObj.rotateProxy(log, say, o);
 window.__getProxy = getProxy;
 window.__rotateProxy = rotateProxy;`;
 
+// Rotate screen: for devices locked to portrait, #player is turned 90deg and every touch is mapped back into its own coordinates.
+const ROT_JS = `const ROT_KEY = "gfn.rot";
+let rotMode = (() => { try { const v = localStorage.getItem(ROT_KEY); if (v === "on" || v === "off" || v === "auto") return v; } catch {} return IS_MOBILE ? "auto" : "off"; })();
+const rootEl = document.documentElement;
+const rotOn = () => rootEl.classList.contains("rot");
+const lp = (cx, cy) => (rotOn() ? { x: cy, y: innerWidth - cx } : { x: cx, y: cy });
+function applyRot() {
+  const w = innerWidth, h = innerHeight, on = rotMode === "on" || (rotMode === "auto" && h > w);
+  rootEl.style.setProperty("--rw", w + "px"); rootEl.style.setProperty("--rh", h + "px");
+  rootEl.classList.toggle("rot", on); rootEl.classList.toggle("pp", !on && h > w);
+  if (tcur.x >= 0) paintCursor(true);
+}
+function setRot(v) {
+  rotMode = v; try { localStorage.setItem(ROT_KEY, v); } catch {}
+  $("set-rot").value = v; applyRot();
+}
+addEventListener("resize", applyRot); addEventListener("orientationchange", applyRot);
+$("set-rot").addEventListener("change", () => setRot($("set-rot").value));
+{
+  const b = document.createElement("button");
+  b.className = "sf-btn"; b.id = "prot"; b.type = "button"; b.title = "Rotate screen"; b.setAttribute("aria-label", "Rotate screen");
+  b.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>';
+  b.style.display = IS_MOBILE ? "" : "none";
+  $("ptm").after(b);
+  b.addEventListener("click", () => setRot(rotOn() ? "off" : "on"));
+}
+applyRot();
+`;
+const ROT_CSS = "html.rot #player{inset:auto;top:0;left:0;width:var(--rh);height:var(--rw);transform-origin:0 0;transform:translateX(var(--rw)) rotate(90deg)}";
+
+function cssPass(css) {
+  for (let i; (i = css.indexOf("@keyframes")) >= 0;) { // drop keyframes blocks
+    let d = 0, j = css.indexOf("{", i);
+    for (; j < css.length; j++) { if (css[j] === "{") d++; else if (css[j] === "}" && --d === 0) break; }
+    css = css.slice(0, i) + css.slice(j + 1);
+  }
+  return css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(?<![\w-])(?:-webkit-)?(?:animation|transition|will-change|scroll-behavior)(?:-[a-z-]+)?\s*:[^;}]*;?/g, "")
+    .replace(/\s*\n\s*/g, " ").replace(/\s{2,}/g, " ").replace(/\s*([{};])\s*/g, "$1");
+}
+
 export function build() {
   let html = rd("template.html");
-  const a = html.indexOf("// Isolated shell:");
-  const endMark = "window.__rotateProxy = rotateProxy;";
-  const b = html.indexOf(endMark);
-  if (a < 0 || b < a) throw new Error("hub block markers not found in template");
+
+  // 1. proxy: DeepAI's instead of the parent net hub
+  const a = html.indexOf("// Isolated shell:"), endMark = "window.__rotateProxy = rotateProxy;", b = html.indexOf(endMark);
+  if (a < 0 || b < a) throw new Error("hub block markers not found");
   html = html.slice(0, a) + NET(bundleProxy()) + html.slice(b + endMark.length);
 
-  const pubMark = "  if (!lib.pub) {\n    const r = await http(PUBLIC_LIST,";
-  if (!html.includes(pubMark)) throw new Error("publicApps marker not found");
-  html = html.replace(pubMark,
-    "  if (!lib.pub && EMBEDDED_CATALOG && EMBEDDED_CATALOG.games) {\n" +
-    "    lib.pub = EMBEDDED_CATALOG.games.map((g) => ({ id: g[0], title: g[1], img: g[4], store: g[2] }));\n" +
-    '    log("[lib] bundled catalog", lib.pub.length);\n  }\n' + pubMark);
+  // 2. bundled catalog: only after sign-in, only when the account list fails
+  html = swap(html, "  if (!lib.pub) {\n    const r = await http(PUBLIC_LIST,",
+    "  if (!lib.pub) {\n    try {\n      const c = await loadCatalog();\n      lib.pub = c.games.map((g) => ({ id: g[0], title: g[1], img: g[4], store: g[2] }));\n      log(\"[lib] bundled catalog\", lib.pub.length);\n    } catch (e) { log(\"[lib] bundled catalog unavailable\", (e && e.message) || e); }\n  }\n  if (!lib.pub) {\n    const r = await http(PUBLIC_LIST,", "publicApps");
+  html = swap(html, "Showing the public GeForce NOW catalog", "Account list unavailable: showing the bundled GeForce NOW catalog", "catalog note");
 
+  // 3. stream client comes from the embedded gzip
+  const s0 = html.indexOf("    if (window.__NOW_STREAM_SRC) tries.push("), s1Mark = 'old copy)");', s1 = html.indexOf(s1Mark);
+  if (s0 < 0 || s1 < s0) throw new Error("stream loader markers not found");
+  html = html.slice(0, s0) + '    tries.push(async () => runModule(URL.createObjectURL(new Blob([await window.__gunz("stream-b64")], { type: "text/javascript" }))));' + html.slice(s1 + s1Mark.length);
+
+  // 4. standalone only: no embedding code, sign-in is always required
+  html = swap(html, "const EMBED = !!window.__NOW_EMBED;", "const EMBED = false;", "EMBED");
+  const e0 = html.indexOf('\nif (EMBED) {\n  document.body.classList.add("embed");'), eMark = "} else {\n  const existing = loadStore();", e1 = html.indexOf(eMark);
+  if (e0 < 0 || e1 < e0) throw new Error("embed block markers not found");
+  html = html.slice(0, e0) + "\n{\n  const existing = loadStore();" + html.slice(e1 + eMark.length);
+  html = html.replace("Couldn’t reach the net hub: ", "Couldn’t reach the proxy: ").replace("waiting for the parent net hub (proxy) to connect.", "waiting for the proxy to connect.");
+
+  // 5. rotate screen
+  html = swap(html, '<div class="srow"><label>Server', '<div class="sgrid"><label>Rotate screen<select id="set-rot"><option value="auto">Auto (rotate when portrait)</option><option value="on">Always rotate</option><option value="off">Off</option></select></label></div>\n<div class="srow"><label>Server', "settings markup");
+  html = swap(html, "function openSettings() {\n  const c = loadSettings();", "function openSettings() {\n  const c = loadSettings(); $(\"set-rot\").value = rotMode;", "openSettings");
+  html = swap(html, 'const TM_KEY = "singularitynow.touchmode"', ROT_JS + 'const TM_KEY = "singularitynow.touchmode"', "TM_KEY");
+  html = swap(html, 'const v = $("pv"), r = v.getBoundingClientRect(), api = nowIn();', 'const v = $("pv"), r = rotOn() ? { left: 0, top: 0, width: v.clientWidth, height: v.clientHeight } : v.getBoundingClientRect(), api = nowIn();', "vidBox");
+  html = swap(html, 'pr = $("player").getBoundingClientRect();', 'pr = rotOn() ? { left: 0, top: 0 } : $("player").getBoundingClientRect();', "paintCursor");
+  const t0 = html.indexOf('(() => {\n  const pv = $("pv"), pts = new Map();'), t1 = html.indexOf("const vpad =");
+  if (t0 < 0 || t1 < t0) throw new Error("touch block markers not found");
+  const touch = html.slice(t0, t1).replace(/e\.clientX/g, "P(e).x").replace(/e\.clientY/g, "P(e).y")
+    .replace("const pv = $(\"pv\"), pts = new Map();", "const pv = $(\"pv\"), pts = new Map(), P = (e) => lp(e.clientX, e.clientY);");
+  html = html.slice(0, t0) + touch + html.slice(t1);
+  html = swap(html, "let dx = (e.clientX - (r.left + rad)) / (rad * 0.8), dy = (e.clientY - (r.top + rad)) / (rad * 0.8);",
+    "const c = lp(r.left + rad, r.top + rad), q = lp(e.clientX, e.clientY); let dx = (q.x - c.x) / (rad * 0.8), dy = (q.y - c.y) / (rad * 0.8);", "stick");
+  html = swap(html, "if (parentRotated()) {", "if (parentRotated() || rotOn()) {", "fullscreen rot");
+  html = swap(html, 'try { if (typeof window.__coiCall === "function") window.__coiCall("toggle-fullscreen", {}, 3000).catch(() => {}); } catch {}', "document.documentElement.requestFullscreen().catch(() => {});", "fullscreen call");
+
+  // 6. portrait-only pad layout follows the real (unrotated) portrait state
+  html = html.replace(/@media \(orientation:portrait\)\{((?:[^{}]*\{[^{}]*\})+)\}/, (_, body) =>
+    body.replace(/([^{}]+)\{([^{}]*)\}/g, (_m, sel, d) => sel.split(",").map((x) => "html.pp " + x.trim()).join(",") + "{" + d + "}"));
+
+  // 7. no animations, lean CSS/JS
+  html = html.replace(/<style>([\s\S]*?)<\/style>/g, (_, css) => "<style>" + cssPass(css) + "</style>");
+  html = html.replace("</style>", ROT_CSS + "</style>");
+  html = html.replace(/<script type="module">([\s\S]*?)<\/script>/, (_, js) => '<script type="module">' + js.replace(/^[ \t]*\/\/.*\n/gm, "").replace(/\n{2,}/g, "\n") + "</script>");
   html = html.replace('content="width=device-width,initial-scale=1"', 'content="width=device-width,initial-scale=1,viewport-fit=cover"').replace("<title>SingularityNOW</title>", "<title>GFN</title>");
-  html = html.replace("Couldn’t reach the net hub: ", "Couldn’t reach the proxy: ")
-            .replace("waiting for the parent net hub (proxy) to connect.", "waiting for the proxy to connect.");
 
-  const b64 = Buffer.from(rd("stream.js"), "utf8").toString("base64");
-  const cat = JSON.stringify(JSON.parse(rd("catalog.json"))).replace(/<\//g, "<\\/");
+  // 8. data: gzipped stream client and catalog, decoded on demand
   const data =
-    `<script type="text/plain" id="stream-b64">${b64}</script>\n` +
-    `<script type="application/json" id="gfn-catalog">${cat}</script>\n` +
-    `<script>try{var b=atob(document.getElementById("stream-b64").textContent),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);window.__NOW_STREAM_SRC=new TextDecoder().decode(u)}catch(e){}</script>\n`;
+    `<script type="text/plain" id="stream-b64">${gz64(rd("stream.js"))}</script>\n` +
+    `<script type="text/plain" id="gfn-catalog">${gz64(JSON.stringify(JSON.parse(rd("catalog.json"))))}</script>\n` +
+    '<script>window.__gunz=async function(id){var b=atob(document.getElementById(id).textContent),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text()}</script>\n';
   const m = html.indexOf('<script type="module">');
   if (m < 0) throw new Error("module script not found");
-  html = html.slice(0, m) + data + html.slice(m);
-  return html;
+  return html.slice(0, m) + data + html.slice(m);
 }
 
 if (process.argv[1] && import.meta.url === new URL("file://" + process.argv[1]).href) {
