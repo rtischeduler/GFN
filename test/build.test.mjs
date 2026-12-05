@@ -100,3 +100,16 @@ test("laggy-stream step-down (Tiny profile, onSlow)", () => {
   assert.ok(html.includes('tiny: { name: "Tiny", w: 854, h: 480, fps: 30, kbps: 3500 }'));
   assert.ok(html.includes("onSlow: () =>") && gunz("stream-b64").includes("o.onSlow"));
 });
+
+test("quick taps register: minimum hold, immediate pad flush", () => {
+  assert.ok(html.includes("110 - (performance.now() - hold.t)"));
+  assert.ok(gunz("stream-b64").includes("clamp16(st.ry) } : null; try { pollPads(); } catch {} }"));
+});
+test("debug log is hidden while the player is open", () => {
+  assert.ok(html.includes("#player:not([hidden])~details{display:none!important}"));
+});
+test("look lock: drag sends relative movement, hides the cursor, taps still click", () => {
+  assert.ok(html.includes('id = "plook"') && html.includes('"gfn.look"'));
+  assert.ok(html.includes("if (lookLock) { const a = nowIn(); if (a) a.move(dx * 0.9, dy * 0.9, 24); }"));
+  assert.ok(html.includes("tcur.x < 0 || lookLock"));
+});

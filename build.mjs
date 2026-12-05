@@ -84,9 +84,23 @@ $("set-rot").addEventListener("change", () => setRot($("set-rot").value));
   $("ptm").after(b);
   b.addEventListener("click", () => setRot(rotOn() ? "off" : "on"));
 }
+let lookLock = false; try { lookLock = localStorage.getItem("gfn.look") === "1"; } catch {}
+{
+  const b = document.createElement("button");
+  b.className = "sf-btn"; b.id = "plook"; b.type = "button"; b.title = "Look lock: drag on the stream to look around"; b.setAttribute("aria-label", "Look lock");
+  b.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span class="sf-label">Look</span>';
+  b.style.display = IS_MOBILE ? "" : "none";
+  const paint = () => { b.classList.toggle("on", lookLock); b.setAttribute("aria-pressed", lookLock ? "true" : "false"); if (lookLock) $("ptcur").hidden = true; else if (tcur.x >= 0) paintCursor(true); };
+  $("prot").after(b);
+  b.addEventListener("click", () => {
+    lookLock = !lookLock; try { localStorage.setItem("gfn.look", lookLock ? "1" : "0"); } catch {}
+    paint(); toolMsg(lookLock ? "Look lock on: drag to look, tap to click" : "Look lock off: cursor modes");
+  });
+  paint();
+}
 applyRot();
 `;
-const ROT_CSS = "html.rot #player{inset:auto;top:0;left:0;width:var(--rh);height:var(--rw);transform-origin:0 0;transform:translateX(var(--rw)) rotate(90deg)}";
+const ROT_CSS = "#player:not([hidden])~details{display:none!important}html.rot #player{inset:auto;top:0;left:0;width:var(--rh);height:var(--rw);transform-origin:0 0;transform:translateX(var(--rw)) rotate(90deg)}";
 
 function cssPass(css) {
   for (let i; (i = css.indexOf("@keyframes")) >= 0;) { // drop keyframes blocks
@@ -166,6 +180,17 @@ export function build() {
     "const c = lp(r.left + rad, r.top + rad), q = lp(e.clientX, e.clientY); let dx = (q.x - c.x) / (rad * 0.8), dy = (q.y - c.y) / (rad * 0.8);", "stick");
   html = swap(html, "if (parentRotated()) {", "if (parentRotated() || rotOn()) {", "fullscreen rot");
   html = swap(html, 'try { if (typeof window.__coiCall === "function") window.__coiCall("toggle-fullscreen", {}, 3000).catch(() => {}); } catch {}', "document.documentElement.requestFullscreen().catch(() => {});", "fullscreen call");
+
+  // 5b. look lock: drag = relative mouse movement (fake pointer lock), no cursor; quick taps on the pad always register
+  html = swap(html, "if (!g.moved && dist < 10) return;", "if (!g.moved && dist < (lookLock ? 2 : 10)) return;", "look deadzone");
+  html = swap(html, 'if (touchMode === "tap") { cursorTo(g.sx, g.sy); const a = nowIn(); if (a) { a.button(true, 1); g.held = true; } }', 'if (!lookLock && touchMode === "tap") { cursorTo(g.sx, g.sy); const a = nowIn(); if (a) { a.button(true, 1); g.held = true; } }', "look drag start");
+  html = swap(html, 'if (touchMode === "pad") cursorBy(dx * 1.6, dy * 1.6); else cursorBy(dx, dy);', 'if (lookLock) { const a = nowIn(); if (a) a.move(dx * 0.9, dy * 0.9, 24); } else if (touchMode === "pad") cursorBy(dx * 1.6, dy * 1.6); else cursorBy(dx, dy);', "look move");
+  html = swap(html, 'if (touchMode === "tap") cursorTo(g.sx, g.sy); else paintCursor(true);\n        clickBtn(1);', 'if (!lookLock) { if (touchMode === "tap") cursorTo(g.sx, g.sy); else paintCursor(true); }\n        clickBtn(1);', "look tap");
+  html = swap(html, 'if (touchMode === "tap") cursorTo(g.sx, g.sy);\n        clickBtn(3);', 'if (!lookLock && touchMode === "tap") cursorTo(g.sx, g.sy);\n        clickBtn(3);', "look long press");
+  html = swap(html, "if (tcur.x < 0) { el.hidden = true; return; }", "if (tcur.x < 0 || lookLock) { el.hidden = true; return; }", "look cursor");
+  html = swap(html, "const k = b.dataset.b, held = new Set();", "const k = b.dataset.b, held = new Set(), hold = { t: 0 };", "pad hold state");
+  html = swap(html, "held.add(e.pointerId); set(true);", "held.add(e.pointerId); hold.t = performance.now(); set(true);", "pad press");
+  html = swap(html, "const rel = (e) => { if (!held.delete(e.pointerId)) return; e.preventDefault(); if (!held.size) set(false); };", "const rel = (e) => { if (!held.delete(e.pointerId)) return; e.preventDefault(); if (held.size) return; const w = 110 - (performance.now() - hold.t); if (w > 0) setTimeout(() => { if (!held.size) set(false); }, w); else set(false); };", "pad release");
 
   // 6. portrait-only pad layout follows the real (unrotated) portrait state
   html = html.replace(/@media \(orientation:portrait\)\{((?:[^{}]*\{[^{}]*\})+)\}/, (_, body) =>

@@ -482,7 +482,7 @@ export async function startStream(o) {
         home: () => { if (!open()) return; const t = performance.now(); for (let i = 0; i < 4; i++) pushInput(encMouseMove(-32000, -32000, t), t); },
         button: (down, b) => { if (!open() && down) return; const t = performance.now(); pushInput(encMouseButton(!!down, b || 1, t), t); },
         wheel: (d) => { if (!open()) return; const t = performance.now(); pushInput(encWheel(d, t), t); },
-        pad: (st) => { vpad = st ? { buttons: st.buttons & 0xffff, lt: Math.max(0, Math.min(255, st.lt | 0)), rt: Math.max(0, Math.min(255, st.rt | 0)), lx: clamp16(st.lx), ly: clamp16(st.ly), rx: clamp16(st.rx), ry: clamp16(st.ry) } : null; },
+        pad: (st) => { vpad = st ? { buttons: st.buttons & 0xffff, lt: Math.max(0, Math.min(255, st.lt | 0)), rt: Math.max(0, Math.min(255, st.rt | 0)), lx: clamp16(st.lx), ly: clamp16(st.ly), rx: clamp16(st.rx), ry: clamp16(st.ry) } : null; try { pollPads(); } catch {} },
       };
       window.__nowInput = touchApi;
       cleanups.push(() => { if (window.__nowInput === touchApi) window.__nowInput = null; });
