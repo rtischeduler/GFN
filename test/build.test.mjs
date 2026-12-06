@@ -106,7 +106,25 @@ test("quick taps register: minimum hold, immediate pad flush", () => {
   assert.ok(gunz("stream-b64").includes("clamp16(st.ry) } : null; try { pollPads(); } catch {} }"));
 });
 test("debug log is hidden while the player is open", () => {
-  assert.ok(html.includes("#player:not([hidden])~details{display:none!important}"));
+  // <details> precedes #player in the DOM, so a `#player~details` sibling selector can never match: hide via an <html> class instead
+  assert.ok(html.indexOf("<details>") < html.indexOf('id="player"'));
+  assert.equal(css().includes("#player:not([hidden])~details"), false);
+  assert.ok(css().includes("html.ingame details{display:none!important}"));
+  assert.ok(html.includes('rootEl.classList.toggle("ingame", !pl.hidden)') && html.includes('attributeFilter: ["hidden"]'));
+});
+test("on-screen controls size: settings slider scales the pad via --gpz, persisted, reset to 100%", () => {
+  assert.ok(html.includes('id="set-gpz"') && html.includes('type="range" min="50" max="150" step="5"'));
+  assert.ok(css().includes("transform:scale(var(--gpz,1))") && css().includes("calc(.9 * var(--gpz,1))"));
+  assert.ok(html.includes('"gfn.gpz"') && html.includes('$("set-reset").addEventListener("click", () => setGpz(100, true))'));
+  assert.ok(html.includes("const rad = s.offsetWidth / 2;\n      knob.style.transform")); // knob travel stays correct under scaling
+  const fn = grab(/(function setGpz\(v, save\) \{[\s\S]*?\n\})\n\$\("set-gpz"\)/);
+  const st = {}, el = { value: "", textContent: "" };
+  const run = new Function("rootEl", "$", "GPZ_KEY", "localStorage", "let gpz = 100;\n" + fn + "\nreturn setGpz;")(
+    { style: { setProperty: (k, v) => { st[k] = v; } } }, () => el, "k", { setItem: (k, v) => { st.saved = v; } });
+  run("130", true); assert.deepEqual([st["--gpz"], el.textContent, st.saved], ["1.3", "130%", "130"]);
+  run("10", false); assert.equal(st["--gpz"], "0.5");
+  run("999", false); assert.equal(st["--gpz"], "1.5");
+  run("junk", false); assert.equal(st["--gpz"], "1");
 });
 test("look lock: drag sends relative movement, hides the cursor, taps still click", () => {
   assert.ok(html.includes('id = "plook"') && html.includes('"gfn.look"'));

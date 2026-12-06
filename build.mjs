@@ -84,6 +84,22 @@ $("set-rot").addEventListener("change", () => setRot($("set-rot").value));
   $("ptm").after(b);
   b.addEventListener("click", () => setRot(rotOn() ? "off" : "on"));
 }
+{ // debug log is hidden whenever the player is open (a sibling selector cannot reach it: <details> comes before #player)
+  const pl = $("player"), sync = () => rootEl.classList.toggle("ingame", !pl.hidden);
+  new MutationObserver(sync).observe(pl, { attributes: true, attributeFilter: ["hidden"] }); sync();
+}
+const GPZ_KEY = "gfn.gpz";
+let gpz = (() => { try { const v = Number(localStorage.getItem(GPZ_KEY)); if (v >= 50 && v <= 150) return v; } catch {} return 100; })();
+function setGpz(v, save) {
+  gpz = Math.max(50, Math.min(150, Math.round(Number(v) / 5) * 5 || 100));
+  rootEl.style.setProperty("--gpz", String(gpz / 100));
+  $("set-gpz").value = String(gpz); $("set-gpz-v").textContent = gpz + "%";
+  if (save) { try { localStorage.setItem(GPZ_KEY, String(gpz)); } catch {} }
+}
+$("set-gpz").addEventListener("input", () => setGpz($("set-gpz").value, true));
+$("set-reset").addEventListener("click", () => setGpz(100, true));
+$("set-gpz").closest("label").style.display = IS_MOBILE ? "" : "none";
+setGpz(gpz, false);
 let lookLock = false; try { lookLock = localStorage.getItem("gfn.look") === "1"; } catch {}
 {
   const b = document.createElement("button");
@@ -100,7 +116,8 @@ let lookLock = false; try { lookLock = localStorage.getItem("gfn.look") === "1";
 }
 applyRot();
 `;
-const ROT_CSS = "#player:not([hidden])~details{display:none!important}html.rot #player{inset:auto;top:0;left:0;width:var(--rh);height:var(--rw);transform-origin:0 0;transform:translateX(var(--rw)) rotate(90deg)}";
+const GP_CSS = "html #pgpad .gp-sh,html #pgpad .gp-stick,html #pgpad .gp-abxy,html #pgpad .gp-dpad{transform:scale(var(--gpz,1))}html #pgpad .gp-ls,html #pgpad .gp-dpad{transform-origin:left bottom}html #pgpad .gp-sh.gp-l{transform-origin:top left}html #pgpad .gp-sh.gp-r{transform-origin:top right}html #pgpad .gp-rs,html #pgpad .gp-abxy{transform-origin:right bottom}html #pgpad .gp-mid,html #pgpad .gp-thumbs{transform:translateX(-50%) scale(var(--gpz,1));transform-origin:center bottom}@media (max-height:420px){html #pgpad .gp-dpad{transform:scale(calc(.9 * var(--gpz,1)))}}#settings input[type=range]{padding:0;border:0;background:transparent;accent-color:var(--green,#76b900)}";
+const ROT_CSS = "html.ingame details{display:none!important}html.rot #player{inset:auto;top:0;left:0;width:var(--rh);height:var(--rw);transform-origin:0 0;transform:translateX(var(--rw)) rotate(90deg)}";
 
 function cssPass(css) {
   for (let i; (i = css.indexOf("@keyframes")) >= 0;) { // drop keyframes blocks
@@ -166,7 +183,7 @@ export function build() {
       headers: () => gfnHeaders(token),`, "onNoVideo");
 
   // 5. rotate screen
-  html = swap(html, '<div class="srow"><label>Server', '<div class="sgrid"><label>Rotate screen<select id="set-rot"><option value="auto">Auto (rotate when portrait)</option><option value="on">Always rotate</option><option value="off">Off</option></select></label></div>\n<div class="srow"><label>Server', "settings markup");
+  html = swap(html, '<div class="srow"><label>Server', '<div class="sgrid"><label>Rotate screen<select id="set-rot"><option value="auto">Auto (rotate when portrait)</option><option value="on">Always rotate</option><option value="off">Off</option></select></label><label>On-screen controls size <span id="set-gpz-v">100%</span><input id="set-gpz" type="range" min="50" max="150" step="5" value="100"></label></div>\n<div class="srow"><label>Server', "settings markup");
   html = swap(html, "function openSettings() {\n  const c = loadSettings();", "function openSettings() {\n  const c = loadSettings(); $(\"set-rot\").value = rotMode;", "openSettings");
   html = swap(html, "function vidBox() {", ROT_JS + "function vidBox() {", "vidBox anchor"); // after tcur/IS_MOBILE/nowIn exist
   html = swap(html, 'const v = $("pv"), r = v.getBoundingClientRect(), api = nowIn();', 'const v = $("pv"), r = rotOn() ? { left: 0, top: 0, width: v.clientWidth, height: v.clientHeight } : v.getBoundingClientRect(), api = nowIn();', "vidBox");
@@ -192,13 +209,16 @@ export function build() {
   html = swap(html, "held.add(e.pointerId); set(true);", "held.add(e.pointerId); hold.t = performance.now(); set(true);", "pad press");
   html = swap(html, "const rel = (e) => { if (!held.delete(e.pointerId)) return; e.preventDefault(); if (!held.size) set(false); };", "const rel = (e) => { if (!held.delete(e.pointerId)) return; e.preventDefault(); if (held.size) return; const w = 110 - (performance.now() - hold.t); if (w > 0) setTimeout(() => { if (!held.size) set(false); }, w); else set(false); };", "pad release");
 
+  // 5c. the pad is scaled with transforms: pointer maths stays on the visual rect, the knob offset uses the local radius
+  html = swap(html, "const r = s.getBoundingClientRect(), rad = r.width / 2;\n      knob.style.transform", "const rad = s.offsetWidth / 2;\n      knob.style.transform", "knob local radius");
+
   // 6. portrait-only pad layout follows the real (unrotated) portrait state
   html = html.replace(/@media \(orientation:portrait\)\{((?:[^{}]*\{[^{}]*\})+)\}/, (_, body) =>
     body.replace(/([^{}]+)\{([^{}]*)\}/g, (_m, sel, d) => sel.split(",").map((x) => "html.pp " + x.trim()).join(",") + "{" + d + "}"));
 
   // 7. no animations, lean CSS/JS
   html = html.replace(/<style>([\s\S]*?)<\/style>/g, (_, css) => "<style>" + cssPass(css) + "</style>");
-  html = html.replace("</style>", ROT_CSS + "</style>");
+  html = html.replace("</style>", ROT_CSS + GP_CSS + "</style>");
   html = html.replace(/<script type="module">([\s\S]*?)<\/script>/, (_, js) => '<script type="module">' + js.replace(/^[ \t]*\/\/.*\n/gm, "").replace(/\n{2,}/g, "\n") + "</script>");
   html = html.replace('content="width=device-width,initial-scale=1"', 'content="width=device-width,initial-scale=1,viewport-fit=cover"').replace("<title>SingularityNOW</title>", "<title>GFN</title>");
 
