@@ -100,6 +100,13 @@ $("set-gpz").addEventListener("input", () => setGpz($("set-gpz").value, true));
 $("set-reset").addEventListener("click", () => setGpz(100, true));
 $("set-gpz").closest("label").style.display = IS_MOBILE ? "" : "none";
 setGpz(gpz, false);
+// the pill bar hides the moment anything else is touched (pad controls, keyboard, stream); capture phase because the pad stops propagation
+$("player").addEventListener("pointerdown", (e) => {
+  const bar = $("ptools");
+  if (bar.contains(e.target) || $("phandle").contains(e.target)) return;
+  clearTimeout(barTimer); bar.classList.add("idle");
+  if (bar.contains(document.activeElement)) document.activeElement.blur();
+}, true);
 const relRem = { x: 0, y: 0 };
 function relBy(dx, dy) { // unbounded relative mouse movement: never clamped to the screen, never homes the cursor
   const a = nowIn(); if (!a) return;

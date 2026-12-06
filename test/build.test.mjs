@@ -139,3 +139,9 @@ test("dragging never homes the cursor (camera snap) and is not limited by the sc
   const look = grab(/(if \(lookLock\) relBy[^\n]*)/);
   assert.equal(look.includes("home") || look.includes("cursorTo"), false);
 });
+
+test("pill bar hides on any touch outside it (capture phase, so pad controls count)", () => {
+  assert.ok(html.includes('$("player").addEventListener("pointerdown", (e) => {\n  const bar = $("ptools");'));
+  assert.ok(html.includes('bar.classList.add("idle");') && html.includes("}, true);"));
+  assert.ok(html.indexOf("let barTimer") < html.indexOf('const bar = $("ptools");'));
+});
