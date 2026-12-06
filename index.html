@@ -2071,6 +2071,13 @@ $("set-gpz").addEventListener("input", () => setGpz($("set-gpz").value, true));
 $("set-reset").addEventListener("click", () => setGpz(100, true));
 $("set-gpz").closest("label").style.display = IS_MOBILE ? "" : "none";
 setGpz(gpz, false);
+const relRem = { x: 0, y: 0 };
+function relBy(dx, dy) { // unbounded relative mouse movement: never clamped to the screen, never homes the cursor
+  const a = nowIn(); if (!a) return;
+  const sx = dx + relRem.x, sy = dy + relRem.y, ix = Math.round(sx), iy = Math.round(sy);
+  relRem.x = sx - ix; relRem.y = sy - iy;
+  if (ix || iy) a.move(ix, iy, 24);
+}
 let lookLock = false; try { lookLock = localStorage.getItem("gfn.look") === "1"; } catch {}
 {
   const b = document.createElement("button");
@@ -2117,9 +2124,9 @@ function cursorTo(cx, cy) {
 function cursorBy(dx, dy) {
   const api = nowIn(); if (!api) return;
   const [vw, vh] = api.size();
-  if (tcur.x < 0) { api.home(); api.move(vw / 2, vh / 2); tcur.x = vw / 2; tcur.y = vh / 2; }
+  if (tcur.x < 0) { tcur.x = vw / 2; tcur.y = vh / 2; }
   const nx = Math.max(0, Math.min(vw - 1, tcur.x + dx)), ny = Math.max(0, Math.min(vh - 1, tcur.y + dy));
-  api.move(nx - tcur.x, ny - tcur.y, 24);
+  relBy(dx, dy);
   tcur.x = nx; tcur.y = ny;
   paintCursor(touchMode === "pad");
 }
@@ -2169,7 +2176,7 @@ function clickBtn(b) { const api = nowIn(); if (!api) return; api.button(true, b
       }
       const dx = (P(e).x - g.lx) / sc, dy = (P(e).y - g.ly) / sc;
       g.lx = P(e).x; g.ly = P(e).y;
-      if (lookLock) { const a = nowIn(); if (a) a.move(dx * 0.9, dy * 0.9, 24); } else if (touchMode === "pad") cursorBy(dx * 1.6, dy * 1.6); else cursorBy(dx, dy);
+      if (lookLock) relBy(dx * 1.6, dy * 1.6); else if (touchMode === "pad") cursorBy(dx * 1.6, dy * 1.6); else cursorBy(dx, dy);
     } else if (g.kind === "two" && pts.size >= 2) {
       const ys = [...pts.values()].slice(0, 2).map((q) => q.y), y = (ys[0] + ys[1]) / 2;
       g.acc += y - g.y; g.y = y;

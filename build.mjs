@@ -100,6 +100,13 @@ $("set-gpz").addEventListener("input", () => setGpz($("set-gpz").value, true));
 $("set-reset").addEventListener("click", () => setGpz(100, true));
 $("set-gpz").closest("label").style.display = IS_MOBILE ? "" : "none";
 setGpz(gpz, false);
+const relRem = { x: 0, y: 0 };
+function relBy(dx, dy) { // unbounded relative mouse movement: never clamped to the screen, never homes the cursor
+  const a = nowIn(); if (!a) return;
+  const sx = dx + relRem.x, sy = dy + relRem.y, ix = Math.round(sx), iy = Math.round(sy);
+  relRem.x = sx - ix; relRem.y = sy - iy;
+  if (ix || iy) a.move(ix, iy, 24);
+}
 let lookLock = false; try { lookLock = localStorage.getItem("gfn.look") === "1"; } catch {}
 {
   const b = document.createElement("button");
@@ -201,7 +208,7 @@ export function build() {
   // 5b. look lock: drag = relative mouse movement (fake pointer lock), no cursor; quick taps on the pad always register
   html = swap(html, "if (!g.moved && dist < 10) return;", "if (!g.moved && dist < (lookLock ? 2 : 10)) return;", "look deadzone");
   html = swap(html, 'if (touchMode === "tap") { cursorTo(g.sx, g.sy); const a = nowIn(); if (a) { a.button(true, 1); g.held = true; } }', 'if (!lookLock && touchMode === "tap") { cursorTo(g.sx, g.sy); const a = nowIn(); if (a) { a.button(true, 1); g.held = true; } }', "look drag start");
-  html = swap(html, 'if (touchMode === "pad") cursorBy(dx * 1.6, dy * 1.6); else cursorBy(dx, dy);', 'if (lookLock) { const a = nowIn(); if (a) a.move(dx * 0.9, dy * 0.9, 24); } else if (touchMode === "pad") cursorBy(dx * 1.6, dy * 1.6); else cursorBy(dx, dy);', "look move");
+  html = swap(html, 'if (touchMode === "pad") cursorBy(dx * 1.6, dy * 1.6); else cursorBy(dx, dy);', 'if (lookLock) relBy(dx * 1.6, dy * 1.6); else if (touchMode === "pad") cursorBy(dx * 1.6, dy * 1.6); else cursorBy(dx, dy);', "look move");
   html = swap(html, 'if (touchMode === "tap") cursorTo(g.sx, g.sy); else paintCursor(true);\n        clickBtn(1);', 'if (!lookLock) { if (touchMode === "tap") cursorTo(g.sx, g.sy); else paintCursor(true); }\n        clickBtn(1);', "look tap");
   html = swap(html, 'if (touchMode === "tap") cursorTo(g.sx, g.sy);\n        clickBtn(3);', 'if (!lookLock && touchMode === "tap") cursorTo(g.sx, g.sy);\n        clickBtn(3);', "look long press");
   html = swap(html, "if (tcur.x < 0) { el.hidden = true; return; }", "if (tcur.x < 0 || lookLock) { el.hidden = true; return; }", "look cursor");
@@ -211,6 +218,10 @@ export function build() {
 
   // 5c. the pad is scaled with transforms: pointer maths stays on the visual rect, the knob offset uses the local radius
   html = swap(html, "const r = s.getBoundingClientRect(), rad = r.width / 2;\n      knob.style.transform", "const rad = s.offsetWidth / 2;\n      knob.style.transform", "knob local radius");
+
+  // 5d. dragging must not snap the camera or hit a wall: no home() on the first trackpad drag, and the full delta is sent even when the virtual cursor is clamped
+  html = swap(html, "if (tcur.x < 0) { api.home(); api.move(vw / 2, vh / 2); tcur.x = vw / 2; tcur.y = vh / 2; }", "if (tcur.x < 0) { tcur.x = vw / 2; tcur.y = vh / 2; }", "no home on drag");
+  html = swap(html, "api.move(nx - tcur.x, ny - tcur.y, 24);", "relBy(dx, dy);", "unbounded drag");
 
   // 6. portrait-only pad layout follows the real (unrotated) portrait state
   html = html.replace(/@media \(orientation:portrait\)\{((?:[^{}]*\{[^{}]*\})+)\}/, (_, body) =>

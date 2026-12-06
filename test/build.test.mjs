@@ -128,6 +128,14 @@ test("on-screen controls size: settings slider scales the pad via --gpz, persist
 });
 test("look lock: drag sends relative movement, hides the cursor, taps still click", () => {
   assert.ok(html.includes('id = "plook"') && html.includes('"gfn.look"'));
-  assert.ok(html.includes("if (lookLock) { const a = nowIn(); if (a) a.move(dx * 0.9, dy * 0.9, 24); }"));
+  assert.ok(html.includes("if (lookLock) relBy(dx * 1.6, dy * 1.6);"));
   assert.ok(html.includes("tcur.x < 0 || lookLock"));
+});
+
+test("dragging never homes the cursor (camera snap) and is not limited by the screen edge", () => {
+  const cb = grab(/(function cursorBy\(dx, dy\) \{[\s\S]*?\n\})/);
+  assert.equal(cb.includes("home()"), false);
+  assert.ok(cb.includes("relBy(dx, dy);") && !cb.includes("nx - tcur.x"));
+  const look = grab(/(if \(lookLock\) relBy[^\n]*)/);
+  assert.equal(look.includes("home") || look.includes("cursorTo"), false);
 });
